@@ -29,6 +29,21 @@ const getRequests: [string, Run, string][] = [
     (c) => c.property.energyLabel(HOUSE),
     `/v1/property/energy-label?zipcode=3023KN&${HOUSE_QUERY}`,
   ],
+  [
+    'property.energyLabel live',
+    (c) => c.property.energyLabel({ postcode: '3023KN', houseNumber: 161, live: true }),
+    '/v1/property/energy-label?zipcode=3023KN&house_number=161&live=true',
+  ],
+  [
+    'property.energyLabelsByPostcode',
+    (c) => c.property.energyLabelsByPostcode('1012 lg'),
+    '/v1/property/energy-label/postcode/1012LG',
+  ],
+  [
+    'property.energyLabelsByPostcode gebied',
+    (c) => c.property.energyLabelsByPostcode('1012'),
+    '/v1/property/energy-label/postcode/1012',
+  ],
   ['property.details', (c) => c.property.details(HOUSE), `/v1/property/pandgegevens?postcode=3023KN&${HOUSE_QUERY}`],
   [
     'property.detailsLite',
@@ -70,6 +85,13 @@ const getRequests: [string, Run, string][] = [
     '/v1/ndw/truckparking?status=available&road=A2',
   ],
   ['ndw.truckParkingSite', (c) => c.ndw.truckParkingSite('site 1'), '/v1/ndw/truckparking/site%201'],
+  [
+    'isde.search',
+    (c) => c.isde.search('alpha innotec', { soort: 'warmtepomp', limit: 5 }),
+    '/v1/isde/meldcodes?q=alpha%20innotec&soort=warmtepomp&limit=5',
+  ],
+  ['isde.get', (c) => c.isde.get(' KA01209 '), '/v1/isde/meldcodes/KA01209'],
+  ['ping', (c) => c.ping(), '/v1/ping'],
   ['kvk.get', (c) => c.kvk.get(' 53743792 '), '/v1/kvk/53743792'],
 ];
 
@@ -154,6 +176,10 @@ describe('invoercontrole voor het versturen', () => {
     ['sbi.index met niveau 6', (c) => c.sbi.index({ level: 6 })],
     ['sbi.search te kort', (c) => c.sbi.search('a')],
     ['sbi.search met limiet 101', (c) => c.sbi.search('abc', { limit: 101 })],
+    ['energielabels met halve postcode', (c) => c.property.energyLabelsByPostcode('1012L')],
+    ['isde.search te kort', (c) => c.isde.search('a')],
+    ['isde.search met limiet 101', (c) => c.isde.search('abc', { limit: 101 })],
+    ['isde.get leeg', (c) => c.isde.get(' ')],
     ['dso zonder locatie', (c) => c.dso.documents({})],
     ['dso met alleen lat', (c) => c.dso.plans({ lat: 52 })],
     ['emailBatch leeg', (c) => c.validation.emailBatch([])],

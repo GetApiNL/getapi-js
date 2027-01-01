@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   AuthError,
@@ -209,6 +209,18 @@ describe('time-out en afbreken', () => {
       .catch((e: unknown) => e)) as ConnectionError;
     expect(err).toBeInstanceOf(ConnectionError);
     expect(err.message).toMatch(/geen antwoord/);
+  });
+
+  it.each([
+    ['gewone aanroep', undefined, (c: GetApi) => c.lookup.ip('1.1.1.1'), 15000],
+    ['energielabel', undefined, (c: GetApi) => c.property.energyLabel({ postcode: '1012LG', houseNumber: 1 }), 35000],
+    ['eigen waarde', 4000, (c: GetApi) => c.property.energyLabel({ postcode: '1012LG', houseNumber: 1 }), 4000],
+  ])('wachttijd: %s', async (_name, timeoutMs, run, expected) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchFn = (() => Promise.resolve(new Response('{}', { status: 200 }))) as unknown as typeof fetch;
+    await run(new GetApi({ apiKey: 'k', timeoutMs, fetch: fetchFn }));
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(expected);
+    timeout.mockRestore();
   });
 
   it('een eigen AbortSignal breekt de aanroep af', async () => {

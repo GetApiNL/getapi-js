@@ -1,8 +1,12 @@
 import { InvalidArgumentError } from './errors.js';
 import { Transport, type GetApiResponse, type RequestOptions } from './transport.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 export const DEFAULT_BASE_URL = 'https://api.getapi.nl';
+
+const DEFAULT_TIMEOUT_MS = 15000;
+/** De API wacht zelf tot 30 seconden op EP-Online. Korter wachten breekt een aanroep af die nog antwoord geeft. */
+const DEFAULT_SLOW_TIMEOUT_MS = 35000;
 
 /** Een Nederlands huisadres, in losse delen. */
 export interface HouseAddress {
@@ -132,10 +136,33 @@ export class Property {
     return this.t.get('/v1/property/woz-waarde', { postcode: address.postcode, ...houseParams(address) }, options);
   }
 
-  /** Geregistreerd energielabel van een adres (bron: EP-Online van RVO). */
-  energyLabel(address: HouseAddress, options?: RequestOptions): Call {
+  /**
+   * Geregistreerd energielabel van een adres (bron: EP-Online van RVO).
+   *
+   * Met `live: true` slaat de API de cache en de eigen kopie over en vraagt hij het label rechtstreeks op bij EP-Online.
+   * `data._meta` vertelt of het antwoord uit de cache komt (`cached`) en of EP-Online een storing heeft (`disruption`).
+   * Is EP-Online niet bereikbaar en is er geen kopie, dan volgt een `UpstreamUnavailableError`.
+   */
+  energyLabel(address: HouseAddress & { live?: boolean }, options?: RequestOptions): Call {
     // Dit endpoint noemt de postcode-parameter `zipcode`.
-    return this.t.get('/v1/property/energy-label', { zipcode: address.postcode, ...houseParams(address) }, options);
+    return this.t.get(
+      '/v1/property/energy-label',
+      { zipcode: address.postcode, ...houseParams(address), live: address.live },
+      options,
+      true,
+    );
+  }
+
+  /**
+   * Aantallen woningen met een energielabel per postcodegebied (`1012`) of volledige postcode (`1012LG`),
+   * verdeeld naar labelklasse, gebouwtype en bouwperiode. Maandcijfers, zonder adressen.
+   */
+  energyLabelsByPostcode(postcode: string, options?: RequestOptions): Call {
+    const zipcode = postcode.replace(/\s+/g, '').toUpperCase();
+    if (!/^[1-9]\d{3}([A-Z]{2})?$/.test(zipcode)) {
+      throw new InvalidArgumentError('Geef een postcodegebied (1012) of een volledige postcode (1012LG) op.');
+    }
+    return this.t.get(`/v1/property/energy-label/postcode/${zipcode}`, {}, options);
   }
 
   /** Gecombineerde pandgegevens: BAG, energielabel, WOZ-waarde, bestemmingsplan en omgeving. */
@@ -344,13 +371,39 @@ export class Ndw {
   }
 }
 
+/** Productsoorten op de ISDE-meldcodelijsten van RVO. */
+export type IsdeProductType = 'warmtepomp' | 'zonneboiler' | 'isolatie' | 'glas' | 'ventilatie';
+
+/** ISDE-meldcodes van RVO: producten en subsidiebedragen. */
+export class Isde {
+  constructor(private readonly t: Transport) {}
+
+  /** Zoek op merk, type of (een deel van) een meldcode (2 tot 100 tekens, limiet 1 tot 100). */
+  search(query: string, params: { soort?: IsdeProductType; limit?: number } = {}, options?: RequestOptions): Call {
+    if (query.length < 2 || query.length > 100)
+      throw new InvalidArgumentError('De zoektekst moet 2 tot 100 tekens lang zijn.');
+    return this.t.get(
+      '/v1/isde/meldcodes',
+      { q: query, soort: params.soort, limit: limit(params.limit, 100) },
+      options,
+    );
+  }
+
+  /** Productgegevens en subsidiebedrag bij een meldcode. `results` is een lijst: RVO gebruikt een code soms vaker. */
+  get(meldcode: string, options?: RequestOptions): Call {
+    const code = meldcode.trim();
+    if (code === '') throw new InvalidArgumentError('De meldcode mag niet leeg zijn.');
+    return this.t.get(`/v1/isde/meldcodes/${encodeURIComponent(code)}`, {}, options);
+  }
+}
+
 /** Instellingen voor de client. */
 export interface GetApiOptions {
   /** Je API-key (begint met `ga_live_`). Zet hem nooit in code die in een browser draait. */
   apiKey: string;
   /** Basis-URL van de API. Standaard `https://api.getapi.nl`. */
   baseUrl?: string;
-  /** Time-out in milliseconden. Standaard 15000. */
+  /** Time-out in milliseconden. Standaard 15000, en 35000 voor `property.energyLabel`. Een eigen waarde geldt overal. */
   timeoutMs?: number;
   /** Eigen `fetch`, bijvoorbeeld voor tests. Standaard de ingebouwde `fetch`. */
   fetch?: typeof fetch;
@@ -378,6 +431,8 @@ export class GetApi {
   readonly sbi: Sbi;
   readonly dso: Dso;
   readonly ndw: Ndw;
+  readonly isde: Isde;
+  private readonly t: Transport;
 
   constructor(options: GetApiOptions) {
     if (!options?.apiKey || options.apiKey.trim() === '') {
@@ -398,7 +453,8 @@ export class GetApi {
     const t = new Transport({
       apiKey: options.apiKey.trim(),
       baseUrl: options.baseUrl ?? DEFAULT_BASE_URL,
-      timeoutMs: options.timeoutMs ?? 15000,
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      slowTimeoutMs: options.timeoutMs ?? DEFAULT_SLOW_TIMEOUT_MS,
       fetch: fetchImpl,
       clientHeader,
       // Browsers staan het instellen van User-Agent niet toe.
@@ -414,5 +470,12 @@ export class GetApi {
     this.sbi = new Sbi(t);
     this.dso = new Dso(t);
     this.ndw = new Ndw(t);
+    this.isde = new Isde(t);
+    this.t = t;
+  }
+
+  /** Controleer of de API bereikbaar is en je API-key werkt. Kost geen credits. */
+  ping(options?: RequestOptions): Call {
+    return this.t.get('/v1/ping', {}, options);
   }
 }
