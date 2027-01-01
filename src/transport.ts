@@ -37,6 +37,8 @@ export interface TransportConfig {
   apiKey: string;
   baseUrl: string;
   timeoutMs: number;
+  /** Time-out voor endpoints die lang op hun bron kunnen wachten. */
+  slowTimeoutMs: number;
   fetch: typeof fetch;
   clientHeader: string;
   userAgent: string | null;
@@ -64,8 +66,15 @@ type Query = Record<string, string | number | boolean | (string | number)[] | nu
 export class Transport {
   constructor(private readonly config: TransportConfig) {}
 
-  get<T = any>(path: string, query: Query = {}, options: RequestOptions = {}): Promise<GetApiResponse<T>> {
-    return this.send<T>('GET', path, query, undefined, false, options);
+  /** @param slow Gebruik de ruimere time-out. */
+  get<T = any>(
+    path: string,
+    query: Query = {},
+    options: RequestOptions = {},
+    slow = false,
+  ): Promise<GetApiResponse<T>> {
+    const timeoutMs = slow ? this.config.slowTimeoutMs : this.config.timeoutMs;
+    return this.send<T>('GET', path, query, undefined, false, options, timeoutMs);
   }
 
   /**
@@ -77,7 +86,7 @@ export class Transport {
     invalidIsAnswer = false,
     options: RequestOptions = {},
   ): Promise<GetApiResponse<T>> {
-    return this.send<T>('POST', path, {}, body, invalidIsAnswer, options);
+    return this.send<T>('POST', path, {}, body, invalidIsAnswer, options, this.config.timeoutMs);
   }
 
   private async send<T>(
@@ -87,6 +96,7 @@ export class Transport {
     body: unknown,
     invalidIsAnswer: boolean,
     options: RequestOptions,
+    timeoutMs: number,
   ): Promise<GetApiResponse<T>> {
     const url = this.config.baseUrl.replace(/\/+$/, '') + path + this.queryString(query);
 
@@ -99,7 +109,7 @@ export class Transport {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
-    const signal = combineSignals(AbortSignal.timeout(this.config.timeoutMs), options.signal);
+    const signal = combineSignals(AbortSignal.timeout(timeoutMs), options.signal);
 
     let res: Response;
     try {
@@ -113,7 +123,7 @@ export class Transport {
       const timedOut = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
       throw new ConnectionError(
         timedOut
-          ? `De GetAPI-server gaf binnen ${Math.round(this.config.timeoutMs / 1000)} seconden geen antwoord.`
+          ? `De GetAPI-server gaf binnen ${Math.round(timeoutMs / 1000)} seconden geen antwoord.`
           : 'Kan GetAPI niet bereiken. Controleer je internetverbinding.',
         { cause },
       );

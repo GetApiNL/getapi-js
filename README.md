@@ -48,6 +48,16 @@ await getapi.validation.vat('NL820646660B01');
 await getapi.property.wozValue({ postcode: '3023KN', houseNumber: 161 });
 await getapi.property.energyLabel({ postcode: '3023KN', houseNumber: 161 });
 
+// Energielabel rechtstreeks bij EP-Online opvragen, zonder cache
+await getapi.property.energyLabel({ postcode: '3023KN', houseNumber: 161, live: true });
+
+// Aantallen energielabels in een postcodegebied of postcode
+await getapi.property.energyLabelsByPostcode('1012');
+
+// ISDE-meldcodes en subsidiebedragen
+await getapi.isde.search('alpha innotec', { soort: 'warmtepomp' });
+await getapi.isde.get('KA01209');
+
 // Kenteken
 await getapi.vehicle.get('AB-123-C');
 ```
@@ -58,15 +68,22 @@ await getapi.vehicle.get('AB-123-C');
 | ------------ | -------------------------------------------------------------------------------------------------- |
 | `kvk`        | `search`, `get`, `validate`                                                                        |
 | `address`    | `lookup`, `suggest`, `byId`, `postcode`                                                            |
-| `property`   | `wozValue`, `energyLabel`, `details`, `detailsLite`                                                |
+| `property`   | `wozValue`, `energyLabel`, `energyLabelsByPostcode`, `details`, `detailsLite`                      |
 | `validation` | `vat`, `iban`, `email`, `emailBatch`, `disposableEmail`, `dnsbl`                                   |
 | `lookup`     | `ip`, `dnsNameservers`, `dnsRecords`                                                               |
 | `vehicle`    | `get`                                                                                              |
 | `sbi`        | `index`, `search`, `get`                                                                           |
 | `dso`        | `documents`, `plans`                                                                               |
 | `ndw`        | `chargePoints`, `chargePoint`, `emissionZones`, `emissionZone`, `truckParking`, `truckParkingSite` |
+| `isde`       | `search`, `get`                                                                                    |
+
+`getapi.ping()` controleert gratis of de API bereikbaar is en je key werkt.
 
 De volledige API-documentatie staat op [getapi.nl/docs](https://getapi.nl/docs).
+
+## API-spec
+
+Deze client volgt de [OpenAPI-spec](https://getapi.nl/openapi.json) van 1 januari 2027. Nieuw daarin: ISDE-meldcodes, energielabels per postcode, een gratis ping en de optie `live` bij het energielabel. Zie de [CHANGELOG](CHANGELOG.md).
 
 ## Opties
 
@@ -74,7 +91,7 @@ De volledige API-documentatie staat op [getapi.nl/docs](https://getapi.nl/docs).
 new GetApi({
   apiKey: 'ga_live_...',
   baseUrl: 'https://api.getapi.nl', // standaard
-  timeoutMs: 15000, // standaard
+  timeoutMs: 15000, // standaard, 35000 voor property.energyLabel
   fetch: eigenFetch, // optioneel, handig in tests
   clientName: 'mijn-app/2.1', // optioneel, voor herkenning in je logs
 });
